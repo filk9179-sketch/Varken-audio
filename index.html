@@ -8,27 +8,47 @@ header{justify-content:center}.player .panel{min-height:385px}.cover{max-width:2
 <body><header><span class="brand">V<span>Λ</span>RKËN</span></header><main><div class="player"><div class="panel"><div class="cover" aria-hidden="true"><div class="disc"><i>V</i></div></div><div class="eyebrow">PRIVATE AUDIO</div><h1 id="trackTitle">VΛRKËN</h1><p id="description" role="status">Chargement du morceau…</p><audio id="audio" class="hidden" controls preload="metadata" controlsList="nodownload" aria-label="Lecteur audio"></audio><button id="copy" class="secondary copy hidden">Copier le lien</button><input id="shareLink" class="hidden" readonly aria-label="Lien de partage"><div class="status" id="message" role="status"></div></div></div></main>
 <script>
 const origin='https://varken-private-audio.filk9179.chatgpt.site';
-const params=new URLSearchParams(location.search);
-const id=params.get('t')||'';
+const id=new URLSearchParams(location.search).get('t')||'';
 const $=id=>document.getElementById(id);
-function unavailable(message){$('trackTitle').textContent='Morceau indisponible';$('description').textContent=message;$('audio').classList.add('hidden');$('copy').classList.add('hidden')}
+let deadline=null, stopped=false, poll=null, ticker=null, pending=false, completing=false;
+function unavailable(message){
+ if(stopped)return;stopped=true;clearInterval(poll);clearInterval(ticker);
+ $('audio').pause();$('audio').removeAttribute('src');$('audio').load();
+ $('trackTitle').textContent='Morceau indisponible';$('description').textContent=message;
+ $('audio').classList.add('hidden');$('copy').classList.add('hidden');$('shareLink').classList.add('hidden');$('message').textContent='';
+}
+function expire(){unavailable('Ce lien a expiré.');fetch(origin+'/public-track/'+id,{credentials:'omit',cache:'no-store'}).catch(()=>{})}
+function tick(){if(!deadline||stopped)return;const sec=Math.max(0,Math.ceil((deadline-Date.now())/1000));if(!sec){expire();return;} $('description').textContent='Lien valable encore '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+function apply(data){if(Number.isFinite(data.expiresAt)&&Number.isFinite(data.serverNow)){const local=Date.now()+Math.max(0,data.expiresAt-data.serverNow);deadline=deadline?Math.min(deadline,local):local;tick();}}
+async function refresh(initial=false){
+ if(stopped)return;
+ try {
+  const response=await fetch(origin+'/public-track/'+id,{credentials:'omit',cache:'no-store'});
+  if(response.status===404){unavailable('Ce lien a expiré ou a été révoqué.');return;}
+  if(!response.ok)throw Error();
+  const data=await response.json();if(typeof data.title!=='string')throw Error();
+  if(initial){$('trackTitle').textContent=data.title;document.title=data.title+' · VΛRKËN';$('description').textContent='Ce lien expire 5 minutes après la première écoute terminée.';$('audio').src=origin+'/audio/'+id;$('audio').classList.remove('hidden');$('copy').classList.remove('hidden');}
+  apply(data);
+ }catch{if(initial)unavailable('Impossible de charger le morceau. Réessaie dans quelques instants.');}
+}
+async function finish(){
+ if(completing||stopped||!pending)return;completing=true;
+ try{
+  const response=await fetch(origin+'/finished/'+id,{method:'POST',credentials:'omit',keepalive:true});
+  if(response.status===404){unavailable('Ce lien a expiré.');return;}
+  if(!response.ok)throw Error();
+  const d=await response.json();pending=false;apply(d);$('message').textContent='';
+ }catch{$('message').textContent='Confirmation de fin d’écoute en cours…';}
+ finally{completing=false;}
+}
 async function init(){
  if(!id){$('trackTitle').textContent='La musique, simplement.';$('description').textContent='Ouvre le lien de partage d’un morceau pour l’écouter.';return;}
  if(!/^[a-f0-9]{32}$/.test(id)){unavailable('Ce lien n’est pas valide.');return;}
- try {
-  const response=await fetch(origin+'/public-track/'+id,{credentials:'omit',cache:'no-store'});
-  if(!response.ok){unavailable('Ce lien n’existe plus ou a été révoqué.');return;}
-  const data=await response.json();
-  if(typeof data.title!=='string')throw Error('invalid title');
-  $('trackTitle').textContent=data.title;
-  document.title=data.title+' · VΛRKËN';
-  $('description').textContent='Écoute intégrale';
-  $('audio').src=origin+'/audio/'+id;
-  $('audio').classList.remove('hidden');
-  $('copy').classList.remove('hidden');
- } catch { unavailable('Impossible de charger le morceau. Réessaie dans quelques instants.');}
+ await refresh(true);if(!stopped){poll=setInterval(()=>{refresh();finish()},15000);ticker=setInterval(tick,1000);}
 }
-$('audio').addEventListener('error',()=>{$('message').textContent='Ce morceau n’est pas accessible pour le moment.';});
+$('audio').addEventListener('ended',()=>{pending=true;finish()});
+$('audio').addEventListener('error',()=>{if(!stopped){$('message').textContent='Ce morceau n’est pas accessible pour le moment.';refresh();}});
 $('copy').onclick=async()=>{const url=location.origin+location.pathname+'?t='+id;try{await navigator.clipboard.writeText(url);$('message').textContent='Lien copié.'}catch{$('shareLink').value=url;$('shareLink').classList.remove('hidden');$('shareLink').select();}};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&id&&!stopped){refresh();finish();tick();}});
 init();
 </script></body></html>
