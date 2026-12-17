@@ -27,7 +27,7 @@ async function refresh(initial=false){
   if(response.status===404){unavailable('Ce lien a expiré ou a été révoqué.');return;}
   if(!response.ok)throw Error();
   const data=await response.json();if(typeof data.title!=='string')throw Error();
-  if(initial){$('trackTitle').textContent=data.title;document.title=data.title+' · VΛRKËN';$('description').textContent='Ce lien expire 5 minutes après la première écoute terminée.';$('audio').src=origin+'/audio/'+id;$('audio').classList.remove('hidden');$('copy').classList.remove('hidden');}
+  if(initial){$('trackTitle').textContent=data.title;document.title=data.title+' · VΛRKËN';$('description').textContent='Ce lien expire 1 minute après la première écoute terminée.';$('audio').src=origin+'/audio/'+id;$('audio').classList.remove('hidden');$('copy').classList.remove('hidden');}
   apply(data);
  }catch{if(initial)unavailable('Impossible de charger le morceau. Réessaie dans quelques instants.');}
 }
