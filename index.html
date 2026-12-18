@@ -5,15 +5,41 @@
 
 header{justify-content:center}.player .panel{min-height:385px}.cover{max-width:250px}.eyebrow{margin-top:24px}.copy{margin-top:10px}#message{min-height:24px}#shareLink{margin-top:10px}.brand{letter-spacing:7px}.player h1{font-size:clamp(28px,6vw,42px)}.player .panel{max-width:530px;margin:auto}
 </style></head>
-<body><header><span class="brand">V<span>Λ</span>RKËN</span></header><main><div class="player"><div class="panel"><div class="cover" aria-hidden="true"><div class="disc"><i>V</i></div></div><div class="eyebrow">PRIVATE AUDIO</div><h1 id="trackTitle">VΛRKËN</h1><p id="description" role="status">Chargement du morceau…</p><audio id="audio" class="hidden" controls preload="metadata" controlsList="nodownload" aria-label="Lecteur audio"></audio><button id="copy" class="secondary copy hidden">Copier le lien</button><input id="shareLink" class="hidden" readonly aria-label="Lien de partage"><div class="status" id="message" role="status"></div></div></div></main>
+<body><header><span class="brand">V<span>Λ</span>RKËN</span></header><main><div class="player"><div class="panel"><div class="cover" aria-hidden="true"><div class="disc"><i>V</i></div></div><div class="eyebrow">PRIVATE AUDIO</div><h1 id="trackTitle">VΛRKËN</h1><p id="description" role="status">Chargement du morceau…</p><audio id="audio" class="hidden" controls playsinline preload="auto" controlsList="nodownload" aria-label="Lecteur audio"></audio><button id="copy" class="secondary copy hidden">Copier le lien</button><input id="shareLink" class="hidden" readonly aria-label="Lien de partage"><div class="status" id="message" role="status"></div></div></div></main>
 <script>
 const origin='https://varken-private-audio.filk9179.chatgpt.site';
 const id=new URLSearchParams(location.search).get('t')||'';
 const $=id=>document.getElementById(id);
 let deadline=null, stopped=false, poll=null, ticker=null, pending=false, completing=false;
+// Keep playback on the browser's native media pipeline, including background tabs.
+const audio=$('audio');
+const media='mediaSession' in navigator?navigator.mediaSession:null;
+function mediaState(){
+ if(!media)return;
+ try{media.playbackState=stopped||!audio.src?'none':audio.paused?'paused':'playing';}catch{}
+ if(!stopped&&Number.isFinite(audio.duration)&&audio.duration>0){
+  try{media.setPositionState({duration:audio.duration,playbackRate:audio.playbackRate,position:Math.max(0,Math.min(audio.currentTime,audio.duration))});}catch{}
+ }
+}
+function setupMedia(title){
+ if(!media)return;
+ try{media.metadata=new MediaMetadata({title,artist:'VΛRKËN'});}catch{}
+ for(const [name,handler] of Object.entries({
+  play:()=>{if(!stopped)audio.play().catch(()=>{});},
+  pause:()=>audio.pause(),
+  stop:()=>audio.pause(),
+  seekto:d=>{if(!stopped&&Number.isFinite(d.seekTime)&&Number.isFinite(audio.duration))audio.currentTime=Math.max(0,Math.min(d.seekTime,audio.duration));},
+  seekbackward:d=>{if(!stopped)audio.currentTime=Math.max(0,audio.currentTime-(d.seekOffset||10));},
+  seekforward:d=>{if(!stopped&&Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,audio.currentTime+(d.seekOffset||10));}
+ })){try{media.setActionHandler(name,handler);}catch{}}
+ mediaState();
+}
+for(const event of ['play','playing','pause','ended','loadedmetadata','durationchange','seeked','ratechange','timeupdate']) audio.addEventListener(event,mediaState);
+function clearMedia(){if(!media)return;try{media.playbackState='none';media.metadata=null;media.setPositionState();}catch{}}
+
 function unavailable(message){
  if(stopped)return;stopped=true;clearInterval(poll);clearInterval(ticker);
- $('audio').pause();$('audio').removeAttribute('src');$('audio').load();
+ $('audio').pause();$('audio').removeAttribute('src');$('audio').load();clearMedia();
  $('trackTitle').textContent='Morceau indisponible';$('description').textContent=message;
  $('audio').classList.add('hidden');$('copy').classList.add('hidden');$('shareLink').classList.add('hidden');$('message').textContent='';
 }
@@ -27,7 +53,7 @@ async function refresh(initial=false){
   if(response.status===404){unavailable('Ce lien a expiré ou a été révoqué.');return;}
   if(!response.ok)throw Error();
   const data=await response.json();if(typeof data.title!=='string')throw Error();
-  if(initial){$('trackTitle').textContent=data.title;document.title=data.title+' · VΛRKËN';$('description').textContent='Ce lien expire 1 minute après la première écoute terminée.';$('audio').src=origin+'/audio/'+id;$('audio').classList.remove('hidden');$('copy').classList.remove('hidden');}
+  if(initial){$('trackTitle').textContent=data.title;document.title=data.title+' · VΛRKËN';$('description').textContent='Ce lien expire 1 minute après la première écoute terminée.';$('audio').src=origin+'/audio/'+id;$('audio').classList.remove('hidden');$('copy').classList.remove('hidden');setupMedia(data.title);}
   apply(data);
  }catch{if(initial)unavailable('Impossible de charger le morceau. Réessaie dans quelques instants.');}
 }
@@ -49,6 +75,6 @@ async function init(){
 $('audio').addEventListener('ended',()=>{pending=true;finish()});
 $('audio').addEventListener('error',()=>{if(!stopped){$('message').textContent='Ce morceau n’est pas accessible pour le moment.';refresh();}});
 $('copy').onclick=async()=>{const url=location.origin+location.pathname+'?t='+id;try{await navigator.clipboard.writeText(url);$('message').textContent='Lien copié.'}catch{$('shareLink').value=url;$('shareLink').classList.remove('hidden');$('shareLink').select();}};
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&id&&!stopped){refresh();finish();tick();}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&id&&!stopped){refresh();finish();tick();mediaState();}});
 init();
 </script></body></html>
